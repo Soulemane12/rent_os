@@ -37,6 +37,8 @@ export function SwipeDeck({ items }: { items: ScoredListing[] }) {
   const [hydrated, setHydrated] = useState(false);
   const [autoSearchQuery, setAutoSearchQuery] = useState<string | null>(null);
   const [retryAttempt, setRetryAttempt] = useState(0);
+  const [swipeDir, setSwipeDir] = useState<"liked" | "passed" | null>(null);
+  const [hoverDir, setHoverDir] = useState<"liked" | "passed" | null>(null);
   const isAutoSearchingRef = useRef(false);
   const lastAutoSearchAtRef = useRef(0);
   // Incremented after each event log so AgentAnalytics re-queries ClickHouse.
@@ -158,6 +160,19 @@ export function SwipeDeck({ items }: { items: ScoredListing[] }) {
     [bumpAnalytics],
   );
 
+  const triggerDecision = useCallback(
+    (decision: "liked" | "passed") => {
+      if (swipeDir || !current) return;
+      setSwipeDir(decision);
+      setHoverDir(null);
+      setTimeout(() => {
+        setSwipeDir(null);
+        handleDecision(decision);
+      }, 380);
+    },
+    [swipeDir, current, handleDecision],
+  );
+
   const handleClearAll = () => {
     storage.clearAll();
     setLiked([]);
@@ -176,12 +191,12 @@ export function SwipeDeck({ items }: { items: ScoredListing[] }) {
       ) {
         return;
       }
-      if (e.key === "ArrowRight") handleDecision("liked");
-      if (e.key === "ArrowLeft") handleDecision("passed");
+      if (e.key === "ArrowRight") triggerDecision("liked");
+      if (e.key === "ArrowLeft") triggerDecision("passed");
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [handleDecision]);
+  }, [triggerDecision]);
 
   // Reset retry counter whenever the queue gains cards (from any source).
   useEffect(() => {
@@ -352,14 +367,48 @@ export function SwipeDeck({ items }: { items: ScoredListing[] }) {
           onWebListings={handleWebListings}
           onAgentEvent={pushAgentEvent}
         />
-        <ExtractListingPanel
-          onExtracted={handleExtracted}
-          onAgentEvent={pushAgentEvent}
-        />
 
         {current ? (
           <>
-            <div className="w-full">
+            <div
+              className="relative w-full"
+              style={{
+                transform:
+                  swipeDir === "liked"
+                    ? "translateX(110%) rotate(18deg)"
+                    : swipeDir === "passed"
+                      ? "translateX(-110%) rotate(-18deg)"
+                      : hoverDir === "liked"
+                        ? "rotate(3deg)"
+                        : hoverDir === "passed"
+                          ? "rotate(-3deg)"
+                          : "rotate(0deg)",
+                opacity: swipeDir ? 0 : 1,
+                transition: swipeDir
+                  ? "transform 0.38s ease-in, opacity 0.38s ease-in"
+                  : "transform 0.2s ease-out",
+              }}
+            >
+              {/* LIKE stamp */}
+              {swipeDir === "liked" && (
+                <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-3xl bg-emerald-400/20">
+                  <div className="-rotate-12 rounded-2xl border-4 border-emerald-500 px-6 py-2">
+                    <p className="text-4xl font-black tracking-widest text-emerald-500">
+                      LIKE
+                    </p>
+                  </div>
+                </div>
+              )}
+              {/* NOPE stamp */}
+              {swipeDir === "passed" && (
+                <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-3xl bg-rose-400/20">
+                  <div className="rotate-12 rounded-2xl border-4 border-rose-500 px-6 py-2">
+                    <p className="text-4xl font-black tracking-widest text-rose-500">
+                      NOPE
+                    </p>
+                  </div>
+                </div>
+              )}
               <ListingCard
                 listing={current.listing}
                 breakdown={current.breakdown}
@@ -369,8 +418,11 @@ export function SwipeDeck({ items }: { items: ScoredListing[] }) {
 
             <div className="flex items-center justify-center gap-6">
               <button
-                onClick={() => handleDecision("passed")}
-                className="group flex h-16 w-16 items-center justify-center rounded-full bg-white text-rose-500 shadow-lg ring-1 ring-black/5 transition hover:scale-105 hover:bg-rose-50 dark:bg-zinc-800 dark:ring-white/10 dark:hover:bg-zinc-700"
+                onClick={() => triggerDecision("passed")}
+                onMouseEnter={() => setHoverDir("passed")}
+                onMouseLeave={() => setHoverDir(null)}
+                disabled={!!swipeDir}
+                className="group flex h-16 w-16 items-center justify-center rounded-full bg-white text-rose-500 shadow-lg ring-1 ring-black/5 transition hover:scale-105 hover:bg-rose-50 disabled:opacity-50 dark:bg-zinc-800 dark:ring-white/10 dark:hover:bg-zinc-700"
                 aria-label="Pass on this listing"
               >
                 <svg
@@ -386,8 +438,11 @@ export function SwipeDeck({ items }: { items: ScoredListing[] }) {
                 </svg>
               </button>
               <button
-                onClick={() => handleDecision("liked")}
-                className="group flex h-16 w-16 items-center justify-center rounded-full bg-white text-emerald-500 shadow-lg ring-1 ring-black/5 transition hover:scale-105 hover:bg-emerald-50 dark:bg-zinc-800 dark:ring-white/10 dark:hover:bg-zinc-700"
+                onClick={() => triggerDecision("liked")}
+                onMouseEnter={() => setHoverDir("liked")}
+                onMouseLeave={() => setHoverDir(null)}
+                disabled={!!swipeDir}
+                className="group flex h-16 w-16 items-center justify-center rounded-full bg-white text-emerald-500 shadow-lg ring-1 ring-black/5 transition hover:scale-105 hover:bg-emerald-50 disabled:opacity-50 dark:bg-zinc-800 dark:ring-white/10 dark:hover:bg-zinc-700"
                 aria-label="Like this listing"
               >
                 <svg
